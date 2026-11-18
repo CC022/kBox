@@ -8,7 +8,7 @@ let package = Package(
         .library(name: "KBoxKit", targets: ["KBoxKit"]),
     ],
     targets: [
-        .target(name: "KBoxKit"),
+        .target(name: "KBoxKit", resources: [.process("Resources")]),
         .testTarget(name: "KBoxKitTests", dependencies: ["KBoxKit"]),
     ]
 )

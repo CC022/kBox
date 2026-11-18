@@ -28,7 +28,7 @@ swift test  --package-path Packages/KBoxKit   # 单元测试（Swift Testing，�
 open kBox.xcodeproj                            # Xcode：Run / Previews
 ```
 
-贷款方案保存在各平台自己的 Application Support 目录里（`~/Library/Application Support/kBox/loan.json`）。**mac 和 iPad 的方案数据相互独立，不会同步。**邮件查看器只读不写，不保存任何东西。
+贷款方案和房源地图的本地记录保存在各平台自己的 Application Support 目录里（`~/Library/Application Support/kBox/`）。**mac 和 iPad 的方案数据相互独立，不会同步。**邮件查看器只读不写，不保存任何东西。
 
 ## 工具
 
@@ -39,6 +39,13 @@ open kBox.xcodeproj                            # Xcode：Run / Previews
   附件点按用「快速查看」预览，右键/长按「存储…」。搜索（⌘F）覆盖发件人、收件人、主题和正文，不区分大小写/全半角/重音，多个词须全部命中，可限定范围；命中的词在列表和正文里高亮。
   解码 RFC 2047 编码的标题、RFC 2231 文件名、base64 / quoted-printable、`format=flowed`，常见中文编码（GB2312 / GBK / GB18030 / Big5）、只在 HTML `<meta>` 里声明的编码、误标成 Latin-1 的 UTF-8，以及未声明编码的 8-bit 头部；缺 `Date:` 时依次用 `Received:` 和信封行的时间。内联转发的邮件和 digest 直接显示在正文下方。几百 MB 的邮箱几秒内读完（整份读进内存，全部摘要和搜索文本也在内存里）。
   键盘：点过邮件后 ↑/↓ 切换邮件，打开邮箱后直接按 ↓ 选中第一封；在搜索框里按 Esc 或回车回到列表。
+
+- **房源地图**：南湾 SB9 分地项目和 Aro Homes 新房的 3D 地图（MapKit，正北朝上，不能旋转）。列表顶部的「SB9 | Aro」切换两套数据（⌘1 / ⌘2）：
+  - **SB9**：51 个项目，**写死**在 `Resources/sb9-projects.json` 里（2026-10-25 的快照），改了要重新编译。
+  - **Aro**：**实时**。每次启动（或 ⌘R）读取 aro.homes 的两个页面，只取房源本身的公开字段（名称、城市、价格、面积、坐标、状态、开放日、照片链接）。读不到时依次用上次的结果（`homes-aro-cache.json`）和打包的快照（`Resources/aro-snapshot.json`）。网页原文不保存。官网上明显错位的坐标会按地址重新查。
+  - 按城市分组的列表，搜索（地址、城市、开发商、许可编号），状态 / 类型 / 城市多选和「只看能买的」筛选；地图上的图钉颜色表示状态、图标表示类型，地块画半透明圆圈，拉近后显示地址标签（自动避让）；详情里有照片、价格、许可编号（可复制）、Look Around 街景、Redfin / Aro 官网链接、「在地图 app 中导航」和「3D 推近」；「巡览」按当前筛选结果依次飞过每个项目（⌘T，空格暂停）；⌘0 回到全景。
+  - **新房源高亮**：每次读到数据都记下当时有哪些房源（`homes-seen.json`）。之后新加入的房源一直高亮，直到你点开它或点「全部标为已看」：地图顶部的 Liquid Glass 横幅（新上几栋 · 逐个看看 · 只看新增）、图钉外的渐变光环和 NEW 角标、列表里的 NEW 标签和渐变竖条、边栏「房源地图」旁的数字。第一次使用只记录，不高亮。「减弱动态效果」下光环不跳动、镜头不做动画。
+  - **隐私**：仓库是公开的，打包的数据只含公开记录：个人姓名和私人成交价已经去掉（`HomesPrivacyTests` 会检查）。看过哪些房源、地理编码缓存等只存在本机。网络请求只发往 aro.homes 和 Apple 地图服务（地址查询、Look Around），照片在打开详情时才加载。
 
 ## 结构
 
@@ -51,6 +58,9 @@ Packages/KBoxKit/    本地 Swift 包：全部界面与逻辑
   Sources/KBoxKit/Loan/Views/ 表单、月供卡片、方案表格、对比图表
   Sources/KBoxKit/Mail/Model/ mbox 切分、MIME 解码、日期/地址、搜索、阅读页 HTML、状态（MailStore）
   Sources/KBoxKit/Mail/Views/ 邮件列表、阅读区、WebKit 正文、附件、工具栏与搜索
+  Sources/KBoxKit/Homes/Model/ 房源数据、Aro 解析与抓取、筛选/排序/标签避让、新房源记录（ListingMemory）、状态（HomesStore）
+  Sources/KBoxKit/Homes/Views/ 地图、列表、详情、巡览卡片、新房源高亮样式
+  Sources/KBoxKit/Resources/  sb9-projects.json（已脱敏）、aro-snapshot.json（Aro 离线快照）
   Sources/KBoxKit/Shared/     格式化、存储、平台差异（PlatformUI.swift）
   Tests/KBoxKitTests/         计算、利率解析、图表数据、mbox/MIME 解析、搜索、状态测试
 scripts/             build-app.sh（打包 mac 版）、make-icon.swift（生成图标）
@@ -75,6 +85,20 @@ KBOX_TOOL=mail KBOX_MBOX=/path/to/mail.mbox KBOX_MAIL_SELECT=0 KBOX_SNAPSHOT=/tm
 ```
 
 可选 `KBOX_MAIL_SEARCH=发票`（预填搜索）、`KBOX_MAIL_FOCUS_SEARCH=1`（聚焦搜索框，显示搜索范围）。`KBOX_TOOL` 不会改动保存的工具选择。
+
+房源地图：
+
+```bash
+KBOX_TOOL=homes KBOX_HOMES_SOURCE=aro KBOX_HOMES_PRETEND_NEW=3 KBOX_SNAPSHOT=/tmp/kbox-homes.png build/dd/Build/Products/Debug/kBox.app/Contents/MacOS/kBox
+```
+
+`KBOX_HOMES_SOURCE=sb9|aro` 选数据（不保存），`KBOX_HOMES_PRETEND_NEW=n` 把 n 栋当作新房源（只在内存里，不写 `homes-seen.json`），`KBOX_HOMES_SELECT=<id>` 选中一个项目（如 `mv-san-ramon`）。地图图钉和 Liquid Glass 在这种截图里画不出来，要在真窗口里看。
+
+更新 Aro 离线快照（用 app 自己的解析器，只写公开字段）：
+
+```bash
+KBOX_HOMES_EXPORT_ARO=$PWD/Packages/KBoxKit/Sources/KBoxKit/Resources/aro-snapshot.json build/dd/Build/Products/Debug/kBox.app/Contents/MacOS/kBox
+```
 
 `KBOX_UI` 在截图前按顺序合成真实的点按和按键（进程内发送，不需要辅助功能权限），用来检查焦点和快捷键，例如：
 

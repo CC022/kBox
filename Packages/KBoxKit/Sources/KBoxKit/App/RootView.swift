@@ -5,6 +5,7 @@ import SwiftUI
 /// (tools | form | charts), which collapses on its own in portrait and compact widths.
 public struct RootView: View {
     let loanStore: LoanStore
+    let homesStore: HomesStore
     let mailStore: MailStore
 
     @AppStorage("selectedTool") private var selectedToolID = Tool.loan.id
@@ -12,8 +13,9 @@ public struct RootView: View {
     /// Clicking a row does not move keyboard focus by itself; take it so ↑/↓ then switch tools.
     @FocusState private var isSidebarFocused: Bool
 
-    public init(loanStore: LoanStore, mailStore: MailStore) {
+    public init(loanStore: LoanStore, homesStore: HomesStore, mailStore: MailStore) {
         self.loanStore = loanStore
+        self.homesStore = homesStore
         self.mailStore = mailStore
     }
 
@@ -24,6 +26,7 @@ public struct RootView: View {
         } detail: {
             switch selectedTool {
             case .loan?: LoanCalculatorView(store: loanStore)
+            case .homes?: HomesView(store: homesStore)
             case .mail?: MailboxView(store: mailStore)
             case nil: noSelection
             }
@@ -34,12 +37,14 @@ public struct RootView: View {
         } content: {
             switch selectedTool {
             case .loan?: LoanFormView(store: loanStore).navigationTitle("参数")
+            case .homes?: HomeListView(store: homesStore)
             case .mail?: MessageListView(store: mailStore)
             case nil: noSelection
             }
         } detail: {
             switch selectedTool {
             case .loan?: LoanCanvasView(store: loanStore)
+            case .homes?: HomeMapPane(store: homesStore)
             case .mail?: MessageDetailView(store: mailStore)
             case nil: noSelection
             }
@@ -53,7 +58,9 @@ public struct RootView: View {
             ForEach(sections, id: \.title) { section in
                 Section(section.title) {
                     ForEach(section.tools) { tool in
-                        Label(tool.title, systemImage: tool.symbol).tag(tool)
+                        Label(tool.title, systemImage: tool.symbol)
+                            .badge(tool == .homes ? homesStore.newListingCount : 0)
+                            .tag(tool)
                     }
                 }
             }

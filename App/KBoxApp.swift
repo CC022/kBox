@@ -10,6 +10,7 @@ struct KBoxApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     #endif
     @State private var loanStore = LaunchOptions.current.makeLoanStore()
+    @State private var homesStore = HomesStore()
     @State private var mailStore = MailStore()
 
     init() {
@@ -19,9 +20,10 @@ struct KBoxApp: App {
     var body: some Scene {
         #if os(macOS)
         Window("kBox", id: "main") {
-            RootView(loanStore: loanStore, mailStore: mailStore)
+            RootView(loanStore: loanStore, homesStore: homesStore, mailStore: mailStore)
                 .frame(minWidth: 1000, minHeight: 640)
-                .task { await DebugHooks.run(loanStore: loanStore, mailStore: mailStore) }
+                .task { await homesStore.start() }
+                .task { await DebugHooks.run(loanStore: loanStore, homesStore: homesStore, mailStore: mailStore) }
         }
         .defaultSize(width: 1320, height: 860)
         .windowToolbarStyle(.unified)
@@ -30,8 +32,12 @@ struct KBoxApp: App {
         }
         #else
         WindowGroup {
-            RootView(loanStore: loanStore, mailStore: mailStore)
-                .task { await DebugHooks.openMailbox(mailStore) }
+            RootView(loanStore: loanStore, homesStore: homesStore, mailStore: mailStore)
+                .task { await homesStore.start() }
+                .task {
+                    await DebugHooks.openMailbox(mailStore)
+                    await DebugHooks.applyHomes(homesStore)
+                }
         }
         #endif
     }
@@ -71,6 +77,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 ///   KBOX_MAIL_SELECT=<n>       …then select the n-th message in the list (0 = first)
 ///   KBOX_MAIL_FOCUS_SEARCH=1   focus the mail search field (shows the search scopes)
 ///   KBOX_UI=<steps>            synthesize clicks and keys before the snapshot (macOS), see UIScript
+///   KBOX_HOMES_SOURCE=sb9|aro  start the homes map on this data set (not saved)
+///   KBOX_HOMES_PRETEND_NEW=<n> treat n current listings as new, to check the highlight (not saved)
+///   KBOX_HOMES_SELECT=<id>     select this project, e.g. mv-san-ramon
+///   KBOX_HOMES_EXPORT_ARO=<file.json> fetch aro.homes, write the parsed listings there, then quit (macOS)
 struct LaunchOptions {
     var demo = false
     var appearance: String?
@@ -116,6 +126,15 @@ struct LaunchOptions {
 
 @MainActor
 enum DebugHooks {
+    static func applyHomes(_ store: HomesStore) async {
+        #if DEBUG
+        let env = ProcessInfo.processInfo.environment
+        let pretend = env["KBOX_HOMES_PRETEND_NEW"].flatMap(Int.init)
+        guard env["KBOX_HOMES_SOURCE"] != nil || pretend != nil || env["KBOX_HOMES_SELECT"] != nil else { return }
+        await store.applyDebugOptions(source: env["KBOX_HOMES_SOURCE"], pretendNewCount: pretend, selectID: env["KBOX_HOMES_SELECT"])
+        #endif
+    }
+
     static func openMailbox(_ store: MailStore) async {
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
@@ -133,12 +152,23 @@ enum DebugHooks {
     }
 
     #if os(macOS)
-    static func run(loanStore: LoanStore, mailStore: MailStore) async {
+    static func run(loanStore: LoanStore, homesStore: HomesStore, mailStore: MailStore) async {
         #if DEBUG
         let options = LaunchOptions.current
+        let env = ProcessInfo.processInfo.environment
+        if let path = env["KBOX_HOMES_EXPORT_ARO"] {
+            do {
+                let count = try await HomesStore.exportAroSnapshot(to: URL(fileURLWithPath: path))
+                FileHandle.standardError.write(Data("exported \(count) Aro listings to \(path)\n".utf8))
+            } catch {
+                FileHandle.standardError.write(Data("Aro export failed: \(error.localizedDescription)\n".utf8))
+            }
+            NSApp.terminate(nil)
+            return
+        }
         if options.fetch { await loanStore.fetchRates() }
         await openMailbox(mailStore)
-        let env = ProcessInfo.processInfo.environment
+        await applyHomes(homesStore)
         let script = env["KBOX_UI"]
         guard options.snapshot != nil || script != nil else { return }
         try? await Task.sleep(for: .seconds(1.5))
