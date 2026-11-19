@@ -118,13 +118,16 @@ struct Project: Codable, Identifiable, Hashable, Sendable {
     let openHouse: String?
     let photo: URL?
     let listingURL: URL?
+    /// Found by reading a city's permit system, not curated by hand.
+    let autoDiscovered: Bool
 
     init(
         id: String, address: String, city: String, lat: Double?, lng: Double?,
         status: Status, type: ProjectType, developer: String? = nil, price: Int? = nil,
         records: [String] = [], summary: String = "", caution: String? = nil,
         redfin: URL? = nil, extraLinks: [ExtraLink] = [],
-        sqft: Int? = nil, openHouse: String? = nil, photo: URL? = nil, listingURL: URL? = nil
+        sqft: Int? = nil, openHouse: String? = nil, photo: URL? = nil, listingURL: URL? = nil,
+        autoDiscovered: Bool = false
     ) {
         self.id = id
         self.address = address
@@ -144,12 +147,13 @@ struct Project: Codable, Identifiable, Hashable, Sendable {
         self.openHouse = openHouse
         self.photo = photo
         self.listingURL = listingURL
+        self.autoDiscovered = autoDiscovered
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, address, city, lat, lng, status, type, developer, price
         case records, summary, caution, redfin, extraLinks
-        case sqft, openHouse, photo, listingURL
+        case sqft, openHouse, photo, listingURL, autoDiscovered
     }
 
     // Optional fields may be null, blank or missing; all become nil / empty.
@@ -173,6 +177,7 @@ struct Project: Codable, Identifiable, Hashable, Sendable {
         openHouse = try c.decodeIfPresent(String.self, forKey: .openHouse)?.nilIfBlank
         photo = try c.decodeIfPresent(String.self, forKey: .photo)?.nilIfBlank.flatMap(URL.init(string:))
         listingURL = try c.decodeIfPresent(String.self, forKey: .listingURL)?.nilIfBlank.flatMap(URL.init(string:))
+        autoDiscovered = try c.decodeIfPresent(Bool.self, forKey: .autoDiscovered) ?? false
     }
 
     /// The same project without coordinates, for ones that must be geocoded from the address instead.
@@ -181,7 +186,7 @@ struct Project: Codable, Identifiable, Hashable, Sendable {
             id: id, address: address, city: city, lat: nil, lng: nil, status: status, type: type,
             developer: developer, price: price, records: records, summary: summary, caution: caution,
             redfin: redfin, extraLinks: extraLinks, sqft: sqft, openHouse: openHouse, photo: photo,
-            listingURL: listingURL
+            listingURL: listingURL, autoDiscovered: autoDiscovered
         )
     }
 

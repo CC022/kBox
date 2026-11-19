@@ -81,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 ///   KBOX_HOMES_PRETEND_NEW=<n> treat n current listings as new, to check the highlight (not saved)
 ///   KBOX_HOMES_SELECT=<id>     select this project, e.g. mv-san-ramon
 ///   KBOX_HOMES_EXPORT_ARO=<file.json> fetch aro.homes, write the parsed listings there, then quit (macOS)
+///   KBOX_HOMES_SB9_REPORT=1    after the launch read of the SB9 cities, print what was read (stderr)
 struct LaunchOptions {
     var demo = false
     var appearance: String?
@@ -169,6 +170,9 @@ enum DebugHooks {
         if options.fetch { await loanStore.fetchRates() }
         await openMailbox(mailStore)
         await applyHomes(homesStore)
+        if env["KBOX_HOMES_SB9_REPORT"] == "1" {
+            FileHandle.standardError.write(Data("SB9 report\n\(await homesStore.sb9Report())\n".utf8))
+        }
         let script = env["KBOX_UI"]
         guard options.snapshot != nil || script != nil else { return }
         try? await Task.sleep(for: .seconds(1.5))

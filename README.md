@@ -41,11 +41,15 @@ open kBox.xcodeproj                            # Xcode：Run / Previews
   键盘：点过邮件后 ↑/↓ 切换邮件，打开邮箱后直接按 ↓ 选中第一封；在搜索框里按 Esc 或回车回到列表。
 
 - **房源地图**：南湾 SB9 分地项目和 Aro Homes 新房的 3D 地图（MapKit，正北朝上，不能旋转）。列表顶部的「SB9 | Aro」切换两套数据（⌘1 / ⌘2）：
-  - **SB9**：51 个项目，**写死**在 `Resources/sb9-projects.json` 里（2026-10-25 的快照），改了要重新编译。
+  - **SB9**：基础是手动整理的 51 个项目快照 `Resources/sb9-projects.json`（2026-10-25，中文概况、Redfin 链接、价格都在这里）。每次启动（或 ⌘R）再**自动读取**三个市的公开许可系统，合并进快照：已知项目只更新状态和许可编号（状态只往前走，「在售」不会被覆盖），新出现的项目标为「自动发现」，并按新房源高亮。每个市单独读取，失败时用它上次的结果（`homes-sb9-cache.json`）。列表顶部一行显示五个市各自的状态，点开看详情。
+    - 圣何塞：开放数据 CKAN 接口（data.sanjoseca.gov），每天更新的建筑许可里搜 SB9 / LOT SPLIT。
+    - 库比蒂诺：Accela 公开查询，SB9 有专门的记录类型（MTM 分地、MMP 建房）。
+    - 森尼韦尔：E-OneStop（Tyler EnerGov）公开查询，按描述里的 SB-9 / Urban Lot Split / DUO 识别。
+    - 山景城、圣克拉拉：**手动维护**。山景城的 ePermitsMV 要登录；圣克拉拉的 Accela 没有 SB9 记录类型，要翻遍全部规划记录，而且请求二十来次就会被限流。这两个市要更新时改快照，走 PR。
   - **Aro**：**实时**。每次启动（或 ⌘R）读取 aro.homes 的两个页面，只取房源本身的公开字段（名称、城市、价格、面积、坐标、状态、开放日、照片链接）。读不到时依次用上次的结果（`homes-aro-cache.json`）和打包的快照（`Resources/aro-snapshot.json`）。网页原文不保存。官网上明显错位的坐标会按地址重新查。
   - 按城市分组的列表，搜索（地址、城市、开发商、许可编号），状态 / 类型 / 城市多选和「只看能买的」筛选；地图上的图钉颜色表示状态、图标表示类型，地块画半透明圆圈，拉近后显示地址标签（自动避让）；详情里有照片、价格、许可编号（可复制）、Look Around 街景、Redfin / Aro 官网链接、「在地图 app 中导航」和「3D 推近」；「巡览」按当前筛选结果依次飞过每个项目（⌘T，空格暂停）；⌘0 回到全景。
   - **新房源高亮**：每次读到数据都记下当时有哪些房源（`homes-seen.json`）。之后新加入的房源一直高亮，直到你点开它或点「全部标为已看」：地图顶部的 Liquid Glass 横幅（新上几栋 · 逐个看看 · 只看新增）、图钉外的渐变光环和 NEW 角标、列表里的 NEW 标签和渐变竖条、边栏「房源地图」旁的数字。第一次使用只记录，不高亮。「减弱动态效果」下光环不跳动、镜头不做动画。
-  - **隐私**：仓库是公开的，打包的数据只含公开记录：个人姓名和私人成交价已经去掉（`HomesPrivacyTests` 会检查）。看过哪些房源、地理编码缓存等只存在本机。网络请求只发往 aro.homes 和 Apple 地图服务（地址查询、Look Around），照片在打开详情时才加载。
+  - **隐私**：仓库是公开的，打包的数据只含公开记录：个人姓名和私人成交价已经去掉（`HomesPrivacyTests` 会检查）。从许可系统只读编号、类型、状态、地址和日期；业主、申请人、承包商、职员姓名一概不读，许可的文字描述只用来判断是不是 SB9，不保存。看过哪些房源、地理编码缓存等只存在本机。网络请求只发往 aro.homes 和 Apple 地图服务（地址查询、Look Around），照片在打开详情时才加载。
 
 ## 结构
 
@@ -59,6 +63,7 @@ Packages/KBoxKit/    本地 Swift 包：全部界面与逻辑
   Sources/KBoxKit/Mail/Model/ mbox 切分、MIME 解码、日期/地址、搜索、阅读页 HTML、状态（MailStore）
   Sources/KBoxKit/Mail/Views/ 邮件列表、阅读区、WebKit 正文、附件、工具栏与搜索
   Sources/KBoxKit/Homes/Model/ 房源数据、Aro 解析与抓取、筛选/排序/标签避让、新房源记录（ListingMemory）、状态（HomesStore）
+  Sources/KBoxKit/Homes/Model/SB9/ 各市许可系统（圣何塞 CKAN、Accela、EnerGov）、许可记录、合并进快照（SB9Merger）
   Sources/KBoxKit/Homes/Views/ 地图、列表、详情、巡览卡片、新房源高亮样式
   Sources/KBoxKit/Resources/  sb9-projects.json（已脱敏）、aro-snapshot.json（Aro 离线快照）
   Sources/KBoxKit/Shared/     格式化、存储、平台差异（PlatformUI.swift）
@@ -92,7 +97,7 @@ KBOX_TOOL=mail KBOX_MBOX=/path/to/mail.mbox KBOX_MAIL_SELECT=0 KBOX_SNAPSHOT=/tm
 KBOX_TOOL=homes KBOX_HOMES_SOURCE=aro KBOX_HOMES_PRETEND_NEW=3 KBOX_SNAPSHOT=/tmp/kbox-homes.png build/dd/Build/Products/Debug/kBox.app/Contents/MacOS/kBox
 ```
 
-`KBOX_HOMES_SOURCE=sb9|aro` 选数据（不保存），`KBOX_HOMES_PRETEND_NEW=n` 把 n 栋当作新房源（只在内存里，不写 `homes-seen.json`），`KBOX_HOMES_SELECT=<id>` 选中一个项目（如 `mv-san-ramon`）。地图图钉和 Liquid Glass 在这种截图里画不出来，要在真窗口里看。
+`KBOX_HOMES_SB9_REPORT=1` 在读完各市许可系统后把结果（每个市的条数、更新的项目、自动发现的项目）打印到 stderr。`KBOX_HOMES_SOURCE=sb9|aro` 选数据（不保存），`KBOX_HOMES_PRETEND_NEW=n` 把 n 栋当作新房源（只在内存里，不写 `homes-seen.json`），`KBOX_HOMES_SELECT=<id>` 选中一个项目（如 `mv-san-ramon`）。地图图钉和 Liquid Glass 在这种截图里画不出来，要在真窗口里看。
 
 更新 Aro 离线快照（用 app 自己的解析器，只写公开字段）：
 

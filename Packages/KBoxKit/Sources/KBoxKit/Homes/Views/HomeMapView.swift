@@ -91,7 +91,7 @@ struct HomeMapView: View {
 }
 
 extension View {
-    /// Map style, 全景（⌘0）, 巡览（⌘T）, 刷新 Aro（⌘R）, 关于数据, and ⌘1 / ⌘2 for the data switch.
+    /// Map style, 全景（⌘0）, 巡览（⌘T）, 刷新（⌘R）, 关于数据, and ⌘1 / ⌘2 for the data switch.
     func homesToolbar(store: HomesStore) -> some View {
         modifier(HomesToolbar(store: store))
     }
@@ -136,20 +136,18 @@ private struct HomesToolbar: ViewModifier {
                     .keyboardShortcut("t")
                     .disabled(store.mapItems.isEmpty)
 
-                    if store.source == .aro {
-                        Button {
-                            Task { await store.loadAro() }
-                        } label: {
-                            if store.isRefreshingAro {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Label("刷新", systemImage: "arrow.clockwise")
-                            }
+                    Button {
+                        Task { await store.refreshCurrentSource() }
+                    } label: {
+                        if store.isRefreshingCurrentSource {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("刷新", systemImage: "arrow.clockwise")
                         }
-                        .help("重新抓取 aro.homes（⌘R）")
-                        .keyboardShortcut("r")
-                        .disabled(store.isRefreshingAro)
                     }
+                    .help(store.source == .aro ? "重新读取 aro.homes（⌘R）" : "重新读取各市的许可系统（⌘R）")
+                    .keyboardShortcut("r")
+                    .disabled(store.isRefreshingCurrentSource)
 
                     Button {
                         store.showingAbout = true

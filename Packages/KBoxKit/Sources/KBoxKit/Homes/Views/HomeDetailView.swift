@@ -61,6 +61,9 @@ struct HomeDetailView: View {
                     if wasNew {
                         NewBadge(text: "新上线")
                     }
+                    if project.autoDiscovered {
+                        AutoDiscoveredBadge()
+                    }
                 }
             }
             Spacer()
@@ -115,6 +118,11 @@ struct HomeDetailView: View {
     private var records: some View {
         section("许可编号") {
             VStack(alignment: .leading, spacing: 6) {
+                if let source = PermitSource(rawValue: project.city), PermitSource.automatic.contains(source) {
+                    Text("来自 \(source.systemName)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 ForEach(project.records, id: \.self) { record in
                     HStack {
                         Text(record)

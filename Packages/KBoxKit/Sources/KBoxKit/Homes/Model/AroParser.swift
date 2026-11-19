@@ -80,12 +80,12 @@ enum AroParser {
 
     static func parse(buyHTML: String, ourHomesHTML: String) throws -> [AroHome] {
         let statuses = statusesByName(ourHomesHTML)
-        let items = matches(#"<div data-vb="item">(.*?)</div>"#, in: buyHTML).map { $0[1] }
+        let items = HTMLScraping.matches(#"<div data-vb="item">(.*?)</div>"#, in: buyHTML).map { $0[1] }
 
         let homes = items.compactMap { item -> AroHome? in
             var fields: [String: String] = [:]
-            for match in matches(#"<span data-f="(\w+)"[^>]*>(.*?)</span>"#, in: item) {
-                fields[match[1]] = clean(match[2])
+            for match in HTMLScraping.matches(#"<span data-f="(\w+)"[^>]*>(.*?)</span>"#, in: item) {
+                fields[match[1]] = HTMLScraping.text(match[2])
             }
             guard let name = fields["name"]?.nilIfBlank else { return nil }
             let entry = statuses[normalizedName(name)]
@@ -98,7 +98,7 @@ enum AroParser {
                 lng: fields["lng"].flatMap(Double.init),
                 status: entry?.status ?? .completed,
                 openHouse: openHouse(saturday: fields["ohsath"], sunday: fields["ohsunh"]),
-                photo: matches(#"<img[^>]*src="([^"]+)"[^>]*data-f="img""#, in: item).first.flatMap { URL(string: $0[1]) },
+                photo: HTMLScraping.matches(#"<img[^>]*src="([^"]+)"[^>]*data-f="img""#, in: item).first.flatMap { URL(string: $0[1]) },
                 slug: entry?.slug
             )
         }
@@ -160,7 +160,7 @@ enum AroParser {
     // MARK: - Internals
 
     private static func statusesByName(_ html: String) -> [String: (status: Status, slug: String)] {
-        let headers = matchRanges(#"<div data-status="([^"]*)" class="([^"]*)""#, in: html)
+        let headers = HTMLScraping.matchRanges(#"<div data-status="([^"]*)" class="([^"]*)""#, in: html)
         var result: [String: (status: Status, slug: String)] = [:]
 
         for (index, header) in headers.enumerated() {
@@ -169,8 +169,8 @@ enum AroParser {
             }
             let end = index + 1 < headers.count ? headers[index + 1].range.lowerBound : html.endIndex
             let section = String(html[header.range.upperBound..<end])
-            let names = matches(#"class="oh-strip-name">([^<]*)<"#, in: section).map { clean($0[1]) }
-            let slugs = matches(#"class="oh-home-slug">([^<]*)<"#, in: section).map { clean($0[1]) }
+            let names = HTMLScraping.matches(#"class="oh-strip-name">([^<]*)<"#, in: section).map { HTMLScraping.text($0[1]) }
+            let slugs = HTMLScraping.matches(#"class="oh-home-slug">([^<]*)<"#, in: section).map { HTMLScraping.text($0[1]) }
             for (name, slug) in zip(names, slugs) where result[normalizedName(name)] == nil {
                 result[normalizedName(name)] = (status, slug)
             }
@@ -197,34 +197,5 @@ enum AroParser {
 
     private static func digits(_ text: String?) -> Int? {
         text.flatMap { Int($0.filter(\.isNumber)) }
-    }
-
-    private static func clean(_ text: String) -> String {
-        text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-            .replacingOccurrences(of: "&amp;", with: "&")
-            .replacingOccurrences(of: "&#x27;", with: "'")
-            .replacingOccurrences(of: "&#39;", with: "'")
-            .replacingOccurrences(of: "&quot;", with: "\"")
-            .replacingOccurrences(of: "&nbsp;", with: " ")
-            .replacingOccurrences(of: "&lt;", with: "<")
-            .replacingOccurrences(of: "&gt;", with: ">")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func matches(_ pattern: String, in text: String) -> [[String]] {
-        matchRanges(pattern, in: text).map(\.groups)
-    }
-
-    private static func matchRanges(_ pattern: String, in text: String) -> [(range: Range<String.Index>, groups: [String])] {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else {
-            return []
-        }
-        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
-            guard let range = Range(match.range, in: text) else { return nil }
-            let groups = (0..<match.numberOfRanges).map { i in
-                Range(match.range(at: i), in: text).map { String(text[$0]) } ?? ""
-            }
-            return (range, groups)
-        }
     }
 }

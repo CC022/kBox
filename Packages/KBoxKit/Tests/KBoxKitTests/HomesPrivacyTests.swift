@@ -32,4 +32,24 @@ struct HomesPrivacyTests {
         #expect(!text.contains("<"), "no HTML")
         #expect(text.range(of: #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#, options: .regularExpression) == nil)
     }
+
+    /// What is cached from the city permit systems: numbers, types, status, address, dates and two flags.
+    @Test func permitRecordsKeepOnlyPublicFields() throws {
+        let record = PermitRecord(source: .sanJose, number: "2026-000001-RS", kind: .building, typeLabel: "1 & 2 Family",
+                                  rawStatus: "Active", address: "100 EXAMPLE AV", applied: .now, issued: .now, finaled: nil,
+                                  splitsLot: true, buildsHomes: true)
+        var cache = SB9Cache()
+        cache.cities[.sanJose] = .init(fetchedAt: .now, records: [record])
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let json = try #require(try JSONSerialization.jsonObject(with: encoder.encode(cache)) as? [String: Any])
+        let cities = try #require(json["cities"] as? [String: Any])
+        let entry = try #require(cities["San Jose"] as? [String: Any])
+        let records = try #require(entry["records"] as? [[String: Any]])
+        let allowed: Set<String> = ["source", "number", "kind", "typeLabel", "rawStatus", "address", "applied", "issued",
+                                    "finaled", "splitsLot", "buildsHomes"]
+        for record in records {
+            #expect(Set(record.keys).isSubset(of: allowed))
+        }
+    }
 }

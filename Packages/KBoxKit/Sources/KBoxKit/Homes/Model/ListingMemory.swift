@@ -34,6 +34,11 @@ struct ListingMemory: Codable, Equatable, Sendable {
         return entry.unviewedIDs
     }
 
+    /// Only learns the listings (nothing is highlighted), e.g. on the first read of a fresh install.
+    mutating func learn(_ source: DataSource, currentIDs: Set<String>) {
+        sources[source, default: Entry()].knownIDs.formUnion(currentIDs)
+    }
+
     /// Returns whether anything changed.
     @discardableResult
     mutating func markViewed(_ id: String, in source: DataSource) -> Bool {

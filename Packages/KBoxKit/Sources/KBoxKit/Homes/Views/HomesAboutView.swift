@@ -34,13 +34,20 @@ struct HomesAboutView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("数据截至 \(store.dataset?.asOf ?? "未知")")
                     .font(.title3.bold())
-                Text("共 \(store.projects.count) 个项目，分布在 \(store.allCities.count) 个城市。这是打包在 app 里的快照，不会自动更新。")
+                Text("共 \(store.projects.count) 个项目（其中 \(store.projects.filter(\.autoDiscovered).count) 个自动发现），分布在 \(store.allCities.count) 个城市。")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("数据来源").font(.headline)
-                Text("项目、状态和许可编号整理自 Mountain View、Sunnyvale、Cupertino、Santa Clara、San Jose 各市公开的规划与建筑许可记录；在售价格和房源链接来自 Redfin。个人姓名和私人交易价格已经去掉。")
+                Text("基础是一份手动整理的快照（\(store.dataset?.asOf ?? "")）：中文概况、Redfin 链接、在售价格和注意事项都来自它。每次启动（或 ⌘R）再读取各市公开的许可系统，已知项目只更新状态和许可编号（状态只往前走），新出现的项目标为「自动发现」。")
+                    .fixedSize(horizontal: false, vertical: true)
+                SB9SourcesDetail(statuses: store.sb9Statuses)
+                    .padding(-16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("只读取许可的编号、类型、状态、地址和日期。业主、申请人、承包商和职员的姓名都不读取；许可的文字描述只用来判断是不是 SB9 项目，不保存。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             CautionBox(text: "项目状态可能已经变化，许可也可能被修改或撤销。买房前请自己到各市政府网站核实许可状态，并以官方记录和房源最新信息为准。")

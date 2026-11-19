@@ -69,6 +69,15 @@ public final class HomesStore {
     /// Why the live fetch failed, while the cache or snapshot is shown.
     private(set) var aroLiveError: String?
     private(set) var isRefreshingAro = false
+    /// How fresh each city's SB9 data is.
+    private(set) var sb9Statuses: [CitySourceStatus] = []
+    private(set) var isRefreshingSB9 = false
+    /// The bundled, hand-curated SB9 data that city records are merged into.
+    @ObservationIgnored private var sb9Snapshot: Dataset?
+    /// No SB9 listings had been seen before this launch, so the first merged read only records them.
+    @ObservationIgnored private var sb9FirstRead = false
+    /// The records merged by the last SB9 read, for the debug report.
+    @ObservationIgnored private(set) var lastSB9Records: [PermitRecord] = []
     var filter = ProjectFilter() {
         didSet { dropSelectionIfHidden() }
     }
@@ -118,7 +127,9 @@ public final class HomesStore {
         self.geocodeStore = geocodeStore
         self.defaults = defaults
         source = defaults.string(forKey: Self.sourceKey).flatMap(DataSource.init) ?? .sb9
-        memory = memoryStore?.load(ListingMemory.self) ?? ListingMemory()
+        let memory = memoryStore?.load(ListingMemory.self) ?? ListingMemory()
+        self.memory = memory
+        sb9FirstRead = memory.sources[.sb9] == nil
         let saved = geocodeStore?.load([String: [Double]].self) ?? [:]
         geocodedCoordinates = saved.compactMapValues { pair in
             pair.count == 2 ? CLLocationCoordinate2D(latitude: pair[0], longitude: pair[1]) : nil
@@ -196,9 +207,11 @@ public final class HomesStore {
     func name(for status: Status) -> String { dataset?.name(for: status) ?? status.defaultName }
     func name(for type: ProjectType) -> String { dataset?.name(for: type) ?? type.defaultName }
 
+    /// The bundled snapshot, shown right away; `refreshSB9()` then merges in what the cities publish.
     func loadSB9() {
         do {
             let dataset = try DatasetLoader.loadBundled()
+            sb9Snapshot = dataset
             sb9State = .loaded(dataset)
             remember(.sb9, dataset.projects)
         } catch {
@@ -206,13 +219,47 @@ public final class HomesStore {
         }
     }
 
+    /// Reads the city permit systems and merges them into the snapshot (each city: live → its cache → snapshot).
+    func refreshSB9() async {
+        guard !isRefreshingSB9, let snapshot = sb9Snapshot else { return }
+        isRefreshingSB9 = true
+        defer { isRefreshingSB9 = false }
+
+        let result = await SB9Fetcher.load(snapshot: snapshot.projects)
+        lastSB9Records = result.records
+        sb9Statuses = result.statuses
+        sb9State = .loaded(Dataset(asOf: snapshot.asOf, legend: snapshot.legend, projects: result.projects))
+        if sb9FirstRead {
+            memory.learn(.sb9, currentIDs: Set(result.projects.map(\.id)))
+            sb9FirstRead = false
+            saveMemory()
+        } else {
+            remember(.sb9, result.projects)
+        }
+        if source == .sb9, let selectedID, !result.projects.contains(where: { $0.id == selectedID }) {
+            self.selectedID = nil
+        }
+        await geocodeMissingCoordinates(in: result.projects)
+    }
+
     /// At launch: geocode what SB9 lacks while Aro is fetched in the background.
+    /// At launch: read Aro and the SB9 cities at the same time.
     public func start() async {
         async let aro: Void = loadAro()
-        if case .loaded(let dataset) = sb9State {
-            await geocodeMissingCoordinates(in: dataset.projects)
+        async let sb9: Void = refreshSB9()
+        _ = await (aro, sb9)
+    }
+
+    /// ⌘R: read the current data set again.
+    func refreshCurrentSource() async {
+        switch source {
+        case .sb9: await refreshSB9()
+        case .aro: await loadAro()
         }
-        await aro
+    }
+
+    var isRefreshingCurrentSource: Bool {
+        source == .sb9 ? isRefreshingSB9 : isRefreshingAro
     }
 
     /// Reads aro.homes (live → cache → snapshot). Homes with suspicious coordinates are geocoded instead.
@@ -247,7 +294,9 @@ public final class HomesStore {
 
     func reloadCurrentSource() {
         switch source {
-        case .sb9: loadSB9()
+        case .sb9:
+            loadSB9()
+            Task { await refreshSB9() }
         case .aro: Task { await loadAro() }
         }
     }
@@ -416,6 +465,31 @@ public final class HomesStore {
         if let selectID {
             select(selectID)
         }
+    }
+
+    /// Waits for the launch read of the SB9 cities, then describes it: per city, and each project found
+    /// automatically (address and record numbers only).
+    public func sb9Report() async -> String {
+        while isRefreshingSB9 || sb9Statuses.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
+        var lines = sb9Statuses.map { "\($0.source.city): \($0.summary)" + ($0.error.map { " — \($0)" } ?? "") }
+        if case .loaded(let dataset) = sb9State {
+            let auto = dataset.projects.filter(\.autoDiscovered)
+            let snapshotIDs = Set(sb9Snapshot?.projects.map(\.id) ?? [])
+            let changed = dataset.projects.filter { project in
+                guard snapshotIDs.contains(project.id),
+                      let before = sb9Snapshot?.projects.first(where: { $0.id == project.id }) else { return false }
+                return before.status != project.status || before.records != project.records
+            }
+            lines.append("projects: \(dataset.projects.count) (snapshot \(snapshotIDs.count), found \(auto.count), updated \(changed.count))")
+            for project in changed {
+                let before = sb9Snapshot?.projects.first { $0.id == project.id }
+                lines.append("  updated \(project.id): \(before?.status.rawValue ?? "") → \(project.status.rawValue); records \(project.records.joined(separator: ", "))")
+            }
+            for project in auto {
+                lines.append("  found \(project.city) | \(project.address) | \(project.status.rawValue) | \(project.type.rawValue) | \(project.records.joined(separator: ", "))")
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 
     /// Fetches aro.homes and writes the parsed listings (public listing fields only) as a snapshot file.

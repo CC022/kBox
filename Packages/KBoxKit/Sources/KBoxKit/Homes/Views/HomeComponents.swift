@@ -29,6 +29,24 @@ struct TypeLabel: View {
     }
 }
 
+/// Marks a project read from a city's permit system rather than curated by hand. Quiet, unlike NEW.
+struct AutoDiscoveredBadge: View {
+    private static let tint = Color.adaptive(light: 0x4A6A8A, dark: 0x9DB7D2)
+
+    var body: some View {
+        Label("自动发现", systemImage: "antenna.radiowaves.left.and.right")
+            .labelStyle(.titleAndIcon)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(Self.tint)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1.5)
+            .background(Self.tint.opacity(0.12), in: Capsule())
+            .overlay(Capsule().strokeBorder(Self.tint.opacity(0.35), lineWidth: 0.5))
+            .fixedSize()
+            .help("从市政府许可系统自动读到的项目，没有手动整理的说明")
+    }
+}
+
 /// The `caution` field, impossible to miss.
 struct CautionBox: View {
     let text: String
