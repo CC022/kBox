@@ -1,0 +1,27 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build kBox (Debug)",
+      "type": "shell",
+      "command": "xcodebuild -project kBox.xcodeproj -scheme kBox -configuration Debug -destination \"platform=macOS,arch=$(uname -m)\" -derivedDataPath build/dd -quiet build",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": {
+        "owner": "swift",
+        "fileLocation": "absolute",
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+): (error|warning): (.*)$",
+          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+        }
+      },
+      "presentation": { "reveal": "silent", "clear": true }
+    },
+    {
+      "label": "test KBoxKit",
+      "type": "shell",
+      "command": "swift test --package-path Packages/KBoxKit",
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "kBox (macOS)",
+      "type": "lldb-dap",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/dd/Build/Products/Debug/kBox.app/Contents/MacOS/kBox",
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "build kBox (Debug)"
+    }
+  ]
+}

@@ -204,6 +204,7 @@ enum DebugHooks {
 ///   click:x,y   points from the window's top-left (the same as in a snapshot)
 ///   key:name    down, up, left, right, return, space, escape, tab, pageup, pagedown or a letter;
 ///               prefix cmd+ / shift+ / opt+ / ctrl+ for shortcuts (key:cmd+f)
+///   twist:x,y,d two-finger rotate of d degrees (clockwise positive) at x,y, as trackpad rotate events
 ///   wait:ms     pause
 ///   log         first responder (and where it is), tool and selected message, to stderr
 @MainActor
@@ -230,6 +231,7 @@ enum UIScript {
             switch parts.first ?? "" {
             case "click": click(argument, in: window)
             case "key": key(argument, in: window)
+            case "twist": await twist(argument, in: window)
             case "wait": try? await Task.sleep(for: .milliseconds(Int(argument) ?? 300))
             case "log": log(window, mailStore: mailStore, savedToolDomain: domain)
             default: FileHandle.standardError.write(Data("UI: unknown step \(step)\n".utf8))
@@ -251,6 +253,37 @@ enum UIScript {
             ) {
                 NSApp.postEvent(event, atStart: false)
             }
+        }
+    }
+
+    /// Trackpad rotate events, built as CoreGraphics gesture events (the field numbers are not in the SDK headers:
+    /// 110 = HID gesture type, 5 = rotation, 114 = rotation in degrees, 132 = phase 1/2/4 = began/changed/ended).
+    private static func twist(_ argument: String, in window: NSWindow) async {
+        let numbers = argument.split(separator: ",").compactMap { Double($0) }
+        guard numbers.count == 3 else { return }
+        let inWindow = NSPoint(x: numbers[0], y: window.frame.height - numbers[1])
+        let onScreen = window.convertPoint(toScreen: inWindow)
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        let location = CGPoint(x: onScreen.x, y: primaryHeight - onScreen.y)
+        let steps = 30
+        for i in 0...(steps + 1) {
+            let phase: Int64 = i == 0 ? 1 : (i <= steps ? 2 : 4)
+            // AppKit rotation is counterclockwise positive.
+            let rotation = (1...steps).contains(i) ? -numbers[2] / Double(steps) : 0
+            guard let cg = CGEvent(source: nil) else { continue }
+            cg.type = unsafeBitCast(UInt32(29), to: CGEventType.self)
+            cg.location = location
+            cg.setIntegerValueField(unsafeBitCast(UInt32(110), to: CGEventField.self), value: 5)
+            cg.setDoubleValueField(unsafeBitCast(UInt32(114), to: CGEventField.self), value: rotation)
+            cg.setIntegerValueField(unsafeBitCast(UInt32(132), to: CGEventField.self), value: phase)
+            cg.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowNumber))
+            cg.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window.windowNumber))
+            guard let event = NSEvent(cgEvent: cg) else { continue }
+            if i <= 1 {
+                FileHandle.standardError.write(Data("UI twist: event type=\(event.type.rawValue) phase=\(event.phase.rawValue) rotation=\(event.type == .rotate ? event.rotation : .nan) window=\(event.window != nil)\n".utf8))
+            }
+            NSApp.postEvent(event, atStart: false)
+            try? await Task.sleep(for: .milliseconds(16))
         }
     }
 

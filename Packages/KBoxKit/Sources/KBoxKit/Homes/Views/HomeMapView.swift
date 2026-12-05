@@ -9,7 +9,8 @@ struct HomeMapView: View {
         let labeledIDs = store.labeledIDs
         let newIDs = store.newIDs
 
-        // No rotation: the map is always north up. Pan, zoom and tilt work as usual.
+        // MapKit pans, zooms and tilts. It does not rotate: MapKit would turn the map during every pinch, so the
+        // gestures below rotate it only once the fingers clearly twist (3D styles only; 平面 stays north up).
         Map(position: $store.position, interactionModes: [.pan, .zoom, .pitch], selection: selection) {
             ForEach(store.mapItems) { item in
                 // The lot, so it is clear in 3D which piece of land the project is on.
@@ -32,6 +33,7 @@ struct HomeMapView: View {
         }
         .mapStyle(store.mapStyle.style)
         .mapControls {
+            MapCompass()
             MapPitchToggle()
             MapScaleView()
             #if os(macOS)
@@ -67,6 +69,28 @@ struct HomeMapView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 6).onChanged { _ in store.userInteractedWithMap() }
         )
+        #if os(macOS)
+        // On the Mac: trackpad rotate events (the map view swallows them) and touch-display twists (gesture recognizer).
+        .background {
+            TwistMonitor(
+                isEnabled: store.mapStyle.allowsRotation,
+                onRotationBegan: { store.userInteractedWithMap() },
+                onTwist: { store.twistChanged(degrees: $0) },
+                onTwistEnded: { store.twistEnded() }
+            )
+        }
+        #else
+        .simultaneousGesture(
+            RotateGesture(minimumAngleDelta: .zero)
+                .onChanged { store.twistChanged(degrees: $0.rotation.degrees) }
+                .onEnded { _ in store.twistEnded() }
+        )
+        .simultaneousGesture(
+            MagnifyGesture(minimumScaleDelta: 0)
+                .onChanged { store.pinchChanged(scale: $0.magnification) }
+                .onEnded { _ in store.pinchEnded() }
+        )
+        #endif
         .overlay(alignment: .top) {
             if !newIDs.isEmpty && !store.tour.isActive {
                 NewListingsBanner(store: store)
@@ -118,6 +142,15 @@ private struct HomesToolbar: ViewModifier {
                     }
                     .help("回到全景（⌘0）")
                     .keyboardShortcut("0")
+
+                    Button {
+                        store.resetToNorth()
+                    } label: {
+                        Label("朝北", systemImage: "location.north.line.fill")
+                    }
+                    .help("回到正北朝上（⇧⌘N）")
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                    .disabled(!store.isRotated)
 
                     Menu {
                         Picker("巡览顺序", selection: tourOrder) {

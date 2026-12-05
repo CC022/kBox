@@ -17,6 +17,9 @@ enum MapStyleOption: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The 3D styles can be rotated with a two-finger twist; the flat map stays north up.
+    var allowsRotation: Bool { self != .flat }
+
     var style: MapStyle {
         switch self {
         case .standard3D: .standard(elevation: .realistic, pointsOfInterest: .excludingAll)
@@ -50,8 +53,16 @@ public final class HomesStore {
         case failed(String)
     }
 
-    /// The map is always north up: every camera uses heading 0.
+    /// North up. Every flight (focus, tour, push-in, overview) ends north up; in the 3D styles the user may
+    /// rotate in between, and the compass or 朝北 (⇧⌘N) turns it back.
     static let northHeading: CLLocationDirection = 0
+
+    /// Within 1° of north, either side of 360.
+    static func isNorthUp(_ heading: CLLocationDirection) -> Bool {
+        let h = heading.truncatingRemainder(dividingBy: 360)
+        let normalized = h < 0 ? h + 360 : h
+        return min(normalized, 360 - normalized) <= 1
+    }
 
     /// Until data is in: the whole South Bay, tilted 45°.
     static let defaultOverviewCamera = MapCamera(
@@ -85,14 +96,20 @@ public final class HomesStore {
         didSet { if let selectedID, selectedID != oldValue { markViewed(selectedID) } }
     }
     var position: MapCameraPosition = .camera(HomesStore.defaultOverviewCamera)
-    var mapStyle: MapStyleOption = .standard3D
+    var mapStyle: MapStyleOption = .standard3D {
+        didSet { if !mapStyle.allowsRotation { resetToNorth() } }
+    }
     var showingAbout = false
     var reduceMotion = false
 
     /// Camera distance when it last came to rest; decides whether address labels show.
     private(set) var cameraDistance = HomesStore.defaultOverviewCamera.distance
+    /// Whether the camera came to rest turned away from north; enables 朝北.
+    private(set) var isRotated = false
     /// The camera as it moves. Not observed; only used to freeze the camera when a tour pauses.
     @ObservationIgnored private(set) var liveCamera: MapCamera?
+    @ObservationIgnored private var twist = TwistGate()
+    @ObservationIgnored private var twistStartHeading: CLLocationDirection = 0
 
     private(set) var pushInTrigger = 0
     private(set) var pushInCenter: CLLocationCoordinate2D?
@@ -412,6 +429,57 @@ public final class HomesStore {
         if abs(camera.distance - cameraDistance) > 1 {
             cameraDistance = camera.distance
         }
+        twistLog.debug("settled heading \(camera.heading)")
+        let rotated = !Self.isNorthUp(camera.heading)
+        if rotated != isRotated {
+            isRotated = rotated
+        }
+    }
+
+    // MARK: - Two-finger rotation
+
+    /// Fingers twisted by `degrees` (clockwise positive) since the gesture began. Turns the map only once
+    /// `TwistGate` says this is a rotation and not a zoom.
+    func twistChanged(degrees: Double) {
+        guard mapStyle.allowsRotation else { return }
+        let wasRotating = twist.isRotating
+        guard let turned = twist.twistChanged(degrees: degrees), let camera = liveCamera else { return }
+        if !wasRotating {
+            twistStartHeading = camera.heading
+            pauseTour(freezingCamera: false)
+        }
+        // Fingers turning clockwise turn the map clockwise, so the top of the screen points further west.
+        position = .camera(MapCamera(
+            centerCoordinate: camera.centerCoordinate,
+            distance: camera.distance,
+            heading: twistStartHeading - turned,
+            pitch: camera.pitch
+        ))
+    }
+
+    func pinchChanged(scale: Double) {
+        twist.zoomChanged(scale: scale)
+    }
+
+    func twistEnded() {
+        twist.reset()
+    }
+
+    func pinchEnded() {
+        if !twist.isRotating {
+            twist.reset()
+        }
+    }
+
+    /// Turns the map back to north up where it is, keeping center, distance and tilt.
+    func resetToNorth() {
+        guard let camera = liveCamera, !Self.isNorthUp(camera.heading) else { return }
+        move(to: MapCamera(
+            centerCoordinate: camera.centerCoordinate,
+            distance: camera.distance,
+            heading: Self.northHeading,
+            pitch: camera.pitch
+        ), duration: 0.6)
     }
 
     /// Dragging the map pauses a tour and hands the camera to the user.
